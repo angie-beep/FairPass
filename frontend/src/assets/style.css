@@ -1,0 +1,28 @@
+:root { color-scheme: dark; font: 16px/1.55 system-ui, sans-serif; color: #f4f2ff; background: #141222; }
+* { box-sizing: border-box; }
+body { margin: 0; }
+header { display: flex; align-items: center; justify-content: space-between; padding: 1rem max(5vw, 1rem); border-bottom: 1px solid #312b48; }
+.brand { color: inherit; text-decoration: none; font-size: 1.65rem; font-weight: 850; letter-spacing: -.06em; }
+.brand span, .network { color: #d4c4ff; }
+main { width: min(1100px, 90%); margin: auto; padding-bottom: 4rem; }
+.intro { background: linear-gradient(125deg, #37245d, #211a39 85%); border: 1px solid #514073; border-radius: 1.6rem; padding: clamp(1.4rem, 5vw, 4rem); margin: 2rem 0; }
+.network { font-weight: 650; margin: 0 0 .5rem; }
+h1 { font-size: clamp(2.5rem, 7vw, 5.5rem); line-height: 1; margin: 0; letter-spacing: -.07em; }
+h2, h3 { line-height: 1.2; margin: 0; overflow-wrap: anywhere; }
+section > h2 { margin: 1.4rem 0 .8rem; }
+p { color: #ddd4ed; }
+button, input, select { font: inherit; border-radius: .65rem; }
+select { padding: .55rem .7rem; color: inherit; background: #241d38; border: 1px solid #635480; }
+button { color: #201334; background: #ddccff; border: 1px solid transparent; cursor: pointer; padding: .55rem .95rem; font-weight: 700; }
+button:disabled { opacity: .5; cursor: default; }
+button.secondary, nav button { background: #241d38; color: #f4f2ff; border-color: #4f426a; }
+nav button[aria-pressed=true] { background: #ddccff; color: #201334; }
+button:focus-visible, input:focus-visible, a:focus-visible { outline: 2px solid #f9d179; outline-offset: 3px; }
+nav, .actions { display: flex; gap: .55rem; flex-wrap: wrap; }
+.cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 270px), 1fr)); gap: 1rem; }
+article, #organize > form { padding: 1.25rem; background: #211b33; border: 1px solid #423657; border-radius: 1rem; }
+form label { display: grid; gap: .3rem; margin: .8rem 0; }
+input { border: 1px solid #635480; background: #151225; color: inherit; padding: .55rem .7rem; width: 100%; }
+#status, .seller-address { overflow-wrap: anywhere; }
+#status:empty, [hidden] { display: none; }
+#status[data-error=true] { color: #ffaaa9; }

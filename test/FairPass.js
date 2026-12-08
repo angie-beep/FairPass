@@ -1,0 +1,130 @@
+const { expect } = require("chai");
+const { ethers } = require("hardhat");
+
+describe("FairPass", function () {
+  const price = ethers.parseEther("0.05");
+  const resalePrice = ethers.parseEther("0.04");
+  const metadata = "ipfs://example/metadata.json";
+  let fairPass, organizer, holder, buyer;
+
+  beforeEach(async function () {
+    [organizer, holder, buyer] = await ethers.getSigners();
+    fairPass = await ethers.deployContract("FairPass");
+    await fairPass.waitForDeployment();
+    await fairPass.createEvent("FairPass Live", metadata, price, 2);
+  });
+
+  it("creates an event and mints unique ERC-1155 tickets for exact ETH payment", async function () {
+    expect(await fairPass.supportsInterface("0xd9b67a26")).to.equal(true);
+    await expect(fairPass.createEvent("", metadata, price, 0)).to.be.revertedWith("Invalid event");
+    await expect(fairPass.connect(holder).buyTicket(2, { value: price })).to.be.revertedWith("Unknown event");
+    await expect(fairPass.connect(holder).buyTicket(1)).to.be.revertedWith("Incorrect payment");
+    await expect(fairPass.connect(holder).buyTicket(1, { value: price }))
+      .to.emit(fairPass, "TransferSingle")
+      .withArgs(holder.address, ethers.ZeroAddress, holder.address, 1, 1);
+    await fairPass.connect(holder).buyTicket(1, { value: price });
+    expect(await fairPass.balanceOfBatch([holder.address, holder.address], [1, 2])).to.deep.equal([1n, 1n]);
+    expect(await fairPass.uri(1)).to.equal(metadata);
+    await expect(fairPass.connect(buyer).buyTicket(1, { value: price })).to.be.revertedWith("Sold out");
+    await expect(fairPass.withdrawProceeds()).to.changeEtherBalances([fairPass, organizer], [-2n * price, 2n * price]);
+  });
+
+  it("allows only the organizer to check in the current holder once", async function () {
+    await fairPass.connect(holder).buyTicket(1, { value: price });
+    await fairPass.connect(holder).setResalePrice(1, resalePrice);
+    await expect(fairPass.connect(holder).checkIn(1, holder.address)).to.be.revertedWith("Only organizer");
+    await expect(fairPass.checkIn(1, buyer.address)).to.be.revertedWith("Wrong holder");
+    expect(await fairPass.verifyTicket(1, 1, holder.address)).to.equal(true);
+    expect(await fairPass.verifyTicket(2, 1, holder.address)).to.equal(false);
+    expect(await fairPass.verifyTicket(1, 1, buyer.address)).to.equal(false);
+    await expect(fairPass.checkIn(1, holder.address)).to.emit(fairPass, "TicketCheckedIn").withArgs(1, holder.address);
+    expect(await fairPass.verifyTicket(1, 1, holder.address)).to.equal(false);
+    expect((await fairPass.tickets(1)).checkedIn).to.equal(true);
+    expect(await fairPass.resalePrices(1)).to.equal(0);
+    await expect(fairPass.checkIn(1, holder.address)).to.be.revertedWith("Already checked in");
+    await expect(fairPass.connect(holder).setResalePrice(1, resalePrice)).to.be.revertedWith("Ticket used");
+    await expect(fairPass.connect(holder).safeTransferFrom(holder.address, buyer.address, 1, 1, "0x"))
+      .to.be.revertedWith("Ticket used");
+  });
+
+  it("resells a ticket and lets the seller withdraw the ETH", async function () {
+    await fairPass.connect(holder).buyTicket(1, { value: price });
+    await fairPass.connect(holder).setResalePrice(1, resalePrice);
+    await expect(fairPass.connect(buyer).buyResaleTicket(1, holder.address, { value: price }))
+      .to.be.revertedWith("Invalid resale payment");
+    await expect(fairPass.connect(buyer).buyResaleTicket(1, organizer.address, { value: resalePrice }))
+      .to.be.revertedWith("Invalid seller");
+    await expect(fairPass.connect(buyer).buyResaleTicket(1, holder.address, { value: resalePrice }))
+      .to.emit(fairPass, "TicketResold").withArgs(1, holder.address, buyer.address, resalePrice);
+    expect(await fairPass.balanceOf(holder.address, 1)).to.equal(0);
+    expect(await fairPass.balanceOf(buyer.address, 1)).to.equal(1);
+    expect(await fairPass.resalePrices(1)).to.equal(0);
+    await expect(fairPass.checkIn(1, holder.address)).to.be.revertedWith("Wrong holder");
+    await fairPass.checkIn(1, buyer.address);
+    await expect(fairPass.connect(holder).withdrawProceeds())
+      .to.changeEtherBalances([fairPass, holder], [-resalePrice, resalePrice]);
+    await expect(fairPass.connect(holder).withdrawProceeds()).to.be.revertedWith("No proceeds");
+  });
+
+  it("supports approved batch transfers and clears outstanding listings", async function () {
+    await fairPass.connect(holder).buyTicket(1, { value: price });
+    await fairPass.connect(holder).buyTicket(1, { value: price });
+    await fairPass.connect(holder).setResalePrice(1, resalePrice);
+    await expect(fairPass.connect(buyer).safeBatchTransferFrom(holder.address, buyer.address, [1, 2], [1, 1], "0x"))
+      .to.be.revertedWith("Not approved");
+    await fairPass.connect(holder).setApprovalForAll(buyer.address, true);
+    await expect(fairPass.connect(buyer).safeBatchTransferFrom(holder.address, buyer.address, [1, 2], [1, 1], "0x"))
+      .to.emit(fairPass, "TransferBatch");
+    expect(await fairPass.balanceOfBatch([buyer.address, buyer.address], [1, 2])).to.deep.equal([1n, 1n]);
+    expect(await fairPass.resalePrices(1)).to.equal(0);
+    await expect(fairPass.connect(buyer).safeTransferFrom(buyer.address, await fairPass.getAddress(), 1, 1, "0x"))
+      .to.be.reverted;
+    expect(await fairPass.balanceOf(buyer.address, 1)).to.equal(1);
+  });
+
+  it("enforces per-event purchase and holding limits across sales and transfers", async function () {
+    await fairPass.createEvent("Larger event", metadata, price, 12);
+    for (let i = 0; i < 4; i++) {
+      await fairPass.connect(holder).buyTicket(2, { value: price });
+    }
+    await fairPass.connect(buyer).buyTicket(2, { value: price });
+    await fairPass.connect(buyer).setResalePrice(5, resalePrice);
+    await expect(fairPass.connect(holder).buyResaleTicket(5, buyer.address, { value: resalePrice }))
+      .to.be.revertedWith("Wallet holding limit");
+    await expect(fairPass.connect(buyer).safeTransferFrom(buyer.address, holder.address, 5, 1, "0x"))
+      .to.be.revertedWith("Wallet holding limit");
+    await fairPass.connect(holder).safeTransferFrom(holder.address, buyer.address, 1, 1, "0x");
+    await expect(fairPass.connect(holder).buyTicket(2, { value: price }))
+      .to.be.revertedWith("Wallet purchase limit");
+    await fairPass.connect(holder).buyResaleTicket(5, buyer.address, { value: resalePrice });
+    expect(await fairPass.ticketsHeld(2, holder.address)).to.equal(4);
+    await fairPass.connect(holder).buyTicket(1, { value: price });
+  });
+
+  it("caps resale at the original ticket price", async function () {
+    await fairPass.connect(holder).buyTicket(1, { value: price });
+    await expect(fairPass.connect(holder).setResalePrice(1, price + 1n))
+      .to.be.revertedWith("Resale exceeds face value");
+    await fairPass.connect(holder).setResalePrice(1, price);
+    expect(await fairPass.resalePrices(1)).to.equal(price);
+  });
+
+  it("restricts organizer access and check-in to the authorized event creator", async function () {
+    expect(await fairPass.admin()).to.equal(organizer.address);
+    await expect(fairPass.connect(holder).createEvent("Unauthorized", metadata, price, 2))
+      .to.be.revertedWith("Only organizer");
+    await expect(fairPass.connect(holder).setOrganizer(holder.address, true))
+      .to.be.revertedWith("Only admin");
+    await expect(fairPass.setOrganizer(holder.address, true))
+      .to.emit(fairPass, "OrganizerSet").withArgs(holder.address, true);
+    await fairPass.connect(holder).createEvent("Approved", metadata, price, 2);
+    await fairPass.connect(buyer).buyTicket(2, { value: price });
+    await expect(fairPass.checkIn(1, buyer.address)).to.be.revertedWith("Only organizer");
+    await fairPass.setOrganizer(holder.address, false);
+    expect(await fairPass.verifyTicket(2, 1, buyer.address)).to.equal(true);
+    await expect(fairPass.connect(holder).checkIn(1, buyer.address)).to.be.revertedWith("Only organizer");
+    await fairPass.setOrganizer(holder.address, true);
+    await expect(fairPass.connect(holder).checkIn(1, buyer.address))
+      .to.emit(fairPass, "TicketCheckedIn").withArgs(1, buyer.address);
+  });
+});

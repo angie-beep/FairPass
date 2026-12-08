@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>FairPass</title>
+  <link rel="stylesheet" href="/src/assets/style.css">
+</head>
+<body>
+  <header>
+    <a class="brand" href="/">Fair<span>Pass</span></a>
+    <div class="actions">
+      <select id="wallet-account" aria-label="FairPass active wallet" hidden></select>
+      <button id="wallet" type="button">Connect wallet</button>
+    </div>
+  </header>
+  <main>
+    <section class="intro">
+      <p class="network">Ethereum ticketing</p>
+      <h1>Find your next event.</h1>
+      <p>Buy tickets in ETH, manage the tickets you own, or run your event.</p>
+    </section>
+    <nav aria-label="FairPass views">
+      <button data-view="events" aria-pressed="true">Events</button>
+      <button data-view="tickets" aria-pressed="false">My tickets</button>
+      <button data-view="organize" aria-pressed="false">Organizer</button>
+    </nav>
+    <p id="status" role="status" aria-live="polite"></p>
+    <section id="events" aria-labelledby="events-heading">
+      <h2 id="events-heading">Events</h2>
+      <div id="event-list" class="cards"></div>
+      <h2>Resale offers</h2>
+      <div id="resale-list" class="cards"></div>
+    </section>
+    <section id="tickets" hidden aria-labelledby="tickets-heading">
+      <h2 id="tickets-heading">My tickets</h2>
+      <div id="ticket-list" class="cards"></div>
+    </section>
+    <section id="organize" hidden aria-label="Organizer tools" class="cards">
+      <p id="organizer-access" hidden>Only approved organizers can create events and check in tickets.</p>
+      <form id="create" hidden>
+        <h2>Create an event</h2>
+        <label>Event name<input name="eventName" required></label>
+        <label>Metadata URI<input name="metadata" placeholder="ipfs://..."></label>
+        <label>Ticket price in ETH<input name="price" inputmode="decimal" placeholder="0.05" required></label>
+        <label>Ticket capacity<input name="capacity" inputmode="numeric" pattern="[1-9][0-9]*" required></label>
+        <button>Create event</button>
+      </form>
+      <form id="entry">
+        <h2>Verify and check in</h2>
+        <label>Event ID<input name="eventId" inputmode="numeric" pattern="[1-9][0-9]*" required></label>
+        <label>Ticket ID<input name="ticketId" inputmode="numeric" pattern="[1-9][0-9]*" required></label>
+        <label>Holder wallet<input name="holder" placeholder="0x..." required></label>
+        <div class="actions">
+          <button name="action" value="verify">Verify ticket</button>
+          <button name="action" value="checkin" class="secondary" hidden>Check in</button>
+        </div>
+      </form>
+      <form id="organizer-admin" hidden>
+        <h2>Organizer permissions</h2>
+        <label>Organizer wallet<input name="account" placeholder="0x..." required></label>
+        <div class="actions">
+          <button value="grant">Grant access</button>
+          <button value="revoke" class="secondary">Revoke access</button>
+        </div>
+      </form>
+      <article>
+        <h2>Sales proceeds</h2>
+        <p id="proceeds"></p>
+        <button id="withdraw" type="button">Withdraw ETH</button>
+      </article>
+    </section>
+  </main>
+  <script type="module" src="/src/main.js"></script>
+</body>
+</html>
