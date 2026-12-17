@@ -1,6 +1,8 @@
 import { formatEther, parseEther } from "/vendor/ethers.js";
 import { action, card, display, element } from "../components/ui.js";
 import { readRows } from "../services/blockchain.js";
+import { ticketCard } from "../components/ticketCard.js";
+import { resaleCard } from "../components/resaleCard.js";
 
 export async function renderTickets(contract, wallet, transact, isCurrent) {
   const blockTag = await contract.runner.getBlockNumber();
@@ -17,28 +19,35 @@ export async function renderTickets(contract, wallet, transact, isCurrent) {
 
   display("#event-list", events.map(([id, event]) => {
     const available = event.capacity - event.sold;
-    return card(event.name, "Event #" + id + " | " + available + " available | " + formatEther(event.price) + " ETH",
-      action(available ? "Buy ticket" : "Sold out",
-        () => transact((signer) => signer.buyTicket(id, { value: event.price })), !available));
+    const cover = element("div", "Event #" + id);
+    cover.className = "event-cover";
+    const price = element("span", formatEther(event.price) + " ETH");
+    price.className = "event-price";
+    const buy = action(available ? "Buy ticket" : "Sold out",
+      () => transact(buy, "Ticket purchased successfully.", (signer) => signer.buyTicket(id, { value: event.price })), !available);
+    buy.dataset.actionKey = "buy-" + id;
+    const item = card(event.name, available + " tickets available", price, buy);
+    item.prepend(cover);
+    return item;
   }), "No events have been created.");
 
   const offers = tickets.filter(({ price }) => price > 0n);
   display("#resale-list", offers.map(({ id, ticket, price }) => {
-    const isSeller = ticket.owner === wallet;
-    const details = "Ticket #" + id + " | " + formatEther(price) + " ETH";
-    const seller = element("p", "Seller " + ticket.owner);
-    seller.className = "seller-address";
-    return card(byId.get(ticket.eventId).name,
-      isSeller ? details + " | Switch wallets to buy this ticket." : details, seller,
-      action(isSeller ? "Your listing" : "Buy resale ticket", () => transact((signer) =>
-        signer.buyResaleTicket(id, ticket.owner, { value: price })), isSeller));
+    return resaleCard({
+      name: byId.get(ticket.eventId).name, id, seller: ticket.owner,
+      price: formatEther(price), own: ticket.owner === wallet,
+      onBuy: (event) => transact(event.currentTarget, "Resale ticket purchased successfully.",
+        (signer) => signer.buyResaleTicket(id, ticket.owner, { value: price }))
+    });
   }), "No active resale offers.");
 
   const owned = tickets.filter(({ ticket }) => ticket.owner === wallet);
   display("#ticket-list", owned.map(({ id, ticket, price }) => {
     const event = byId.get(ticket.eventId);
-    const details = "Event #" + ticket.eventId + " | Ticket #" + id + (ticket.checkedIn ? " | Checked in" : " | Available for entry");
-    if (ticket.checkedIn) return card(event.name, details);
+    const pass = ticketCard({
+      name: event.name, id, eventId: ticket.eventId, checkedIn: ticket.checkedIn, listed: price > 0n
+    });
+    if (ticket.checkedIn || event.price === 0n) return pass;
     const form = document.createElement("form");
     const label = document.createElement("label");
     const input = document.createElement("input");
@@ -48,13 +57,31 @@ export async function renderTickets(contract, wallet, transact, isCurrent) {
     label.append("Resale price in ETH (up to " + formatEther(event.price) + ")", input);
     const submit = document.createElement("button");
     submit.textContent = price ? "Update listing" : "List for resale";
+    submit.dataset.actionKey = "list-" + id;
     form.append(label, submit);
     form.addEventListener("submit", (e) => {
       e.preventDefault();
-      transact((signer) => signer.setResalePrice(id, parseEther(input.value.trim())));
+      let amount;
+      try {
+        amount = parseEther(input.value.trim());
+        if (amount <= 0n || amount > event.price) throw new RangeError();
+      } catch {
+        input.setCustomValidity("Enter a price above 0 and up to " + formatEther(event.price) + " ETH using a decimal point.");
+        input.reportValidity();
+        return;
+      }
+      transact(submit, price ? "Resale price updated." : "Ticket listed for resale.",
+        (signer) => signer.setResalePrice(id, amount));
     });
-    const controls = [form];
-    if (price) controls.push(action("Cancel listing", () => transact((signer) => signer.setResalePrice(id, 0))));
-    return card(event.name, details, ...controls);
+    input.addEventListener("input", () => input.setCustomValidity(""));
+    pass.append(form);
+    if (price) {
+      const cancel = action("Cancel listing", () =>
+        transact(cancel, "Listing cancelled.", (signer) => signer.setResalePrice(id, 0)));
+      cancel.dataset.actionKey = "cancel-" + id;
+      cancel.className = "secondary";
+      pass.append(cancel);
+    }
+    return pass;
   }), wallet ? "This wallet has no tickets." : "Connect your wallet to see your tickets.");
 }

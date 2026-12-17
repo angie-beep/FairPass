@@ -1,7 +1,8 @@
 import { formatEther, getAddress, parseEther } from "/vendor/ethers.js";
-import { find } from "./components/ui.js";
+import { find, setupNavigation } from "./components/ui.js";
 import { renderTickets } from "./pages/tickets.js";
 import { openFairPass } from "./services/blockchain.js";
+import { status, lockActions, syncActions, setActionLabel, unlockActions, updateWithdrawal } from "./components/feedback.js";
 
 let app;
 let wallet;
@@ -10,13 +11,31 @@ let refreshVersion = 0;
 let connectionVersion = 0;
 let preferredAddress;
 
-function status(message, error = false) {
-  find("#status").textContent = message;
-  find("#status").dataset.error = error;
-}
-
-function report(error) {
-  status(error.reason || error.shortMessage || error.message, true);
+function report(error, transaction = false) {
+  if ([error.code, error.info?.error?.code, error.data?.originalError?.code]
+    .some(code => code === 4001 || code === "ACTION_REJECTED")) {
+    status("Wallet request cancelled.", "cancelled");
+    return;
+  }
+  const messages = {
+    INSUFFICIENT_FUNDS: "Not enough ETH for this transaction and its network fee.",
+    NETWORK_ERROR: "Check the local Hardhat network and reload FairPass.",
+    "Wallet purchase limit": "This wallet has already bought four tickets directly for this event.",
+    "Wallet holding limit": "This wallet already holds four tickets for this event.",
+    "Only organizer": "You need organizer access for this action.",
+    "Only admin": "Only the administrator can change organizer access.",
+    "Sold out": "This event is sold out.",
+    "Already checked in": "This ticket has already been checked in.",
+    "No proceeds": "There are no proceeds available to withdraw.",
+    "Invalid resale payment": "The offer has changed. Reload to see the current price.",
+    "Invalid event": "Enter an event name and a positive ticket capacity."
+  };
+  const invalid = error.argument === "address" ? "Enter a valid Ethereum wallet address."
+    : "Enter an ETH amount using a decimal point and up to 18 decimal places.";
+  const invalidInput = error.code === "INVALID_ARGUMENT" || error.code === "NUMERIC_FAULT";
+  const detail = error.reason || error.shortMessage || error.message;
+  const fallback = transaction ? "Transaction failed. Check your wallet for details." : detail;
+  status(messages[error.code] || messages[error.reason] || (invalidInput ? invalid : fallback) || "Request failed. Please try again.", "error");
 }
 
 async function refresh() {
@@ -35,12 +54,13 @@ async function refresh() {
   accountPicker.title = address ?? "";
   find("#wallet").textContent = address ? "Reconnect wallet" : "Connect wallet";
   find("#proceeds").textContent = address ? formatEther(proceeds) + " ETH available" : "Connect a wallet to view proceeds.";
-  find("#withdraw").disabled = proceeds === 0n;
+  updateWithdrawal(proceeds === 0n);
   find("#create").hidden = !organizer;
   find('#entry button[value="checkin"]').hidden = !organizer;
-  find("#organizer-access").hidden = !address || organizer;
+  find("#organizer-access").hidden = organizer;
   find("#organizer-admin").hidden = !address || address !== admin;
   await renderTickets(app.contract, address, transact, () => version === refreshVersion);
+  syncActions();
 }
 
 async function connect(requestAccess, manageAccounts = false) {
@@ -56,71 +76,102 @@ async function connect(requestAccess, manageAccounts = false) {
   } finally {
     if (version === connectionVersion) {
       wallet = nextWallet;
+      find("#wallet-state").textContent = wallet ? "Connected" : "Not connected";
       await refresh();
     }
   }
 }
 
-async function transact(send) {
+async function runAction(button, label, task) {
   if (busy) return;
   busy = true;
+  lockActions(button, label);
   try {
-    if (!app) throw new Error("FairPass is unavailable. Check the local deployment and reload.");
-    if (!wallet) await connect(true);
-    if (!wallet) throw new Error("Connect your wallet first.");
-    status("Confirm the transaction in your wallet.");
-    const tx = await send(wallet.contract, wallet.address);
-    status("Waiting for on-chain confirmation...");
-    await tx.wait();
-    status("Transaction confirmed.");
-    await refresh();
-    return true;
+    return await task();
   } catch (error) {
     report(error);
   } finally {
+    unlockActions();
     busy = false;
   }
 }
 
-for (const button of document.querySelectorAll("[data-view]")) {
-  button.addEventListener("click", () => {
-    for (const tab of document.querySelectorAll("[data-view]")) {
-      const selected = tab === button;
-      tab.setAttribute("aria-pressed", selected);
-      document.getElementById(tab.dataset.view).hidden = !selected;
-    }
-  });
+function transact(button, success, send) {
+  return runAction(button, "Confirm in wallet…", () => sendTransaction(success, send));
 }
 
-find("#wallet").addEventListener("click", async () => {
-  const button = find("#wallet");
-  button.disabled = true;
+async function sendTransaction(success, send) {
+  let submitted = false;
+  let sending = false;
   try {
+    if (!app) throw new Error("FairPass is unavailable. Check the local deployment and reload.");
+    if (!wallet) {
+      status("Connect your wallet to continue.", "pending");
+      await connect(true);
+    }
+    if (!wallet) throw new Error("Connect your wallet first.");
+    status("Confirm the transaction in your wallet.", "pending");
+    sending = true;
+    const tx = await send(wallet.contract, wallet.address);
+    submitted = true;
+    setActionLabel("Processing…");
+    status("Waiting for on-chain confirmation...", "pending");
+    const receipt = await tx.wait();
+    if (receipt?.status !== 1) {
+      status(receipt?.status === 0 ? "Transaction failed." : "Confirmation unavailable. Check your wallet before retrying.", "error");
+      return;
+    }
+    status(success, "success");
+    try {
+      await refresh();
+    } catch {
+      status(success + " The view could not be updated. Reload to see the latest data.", "info");
+    }
+    return true;
+  } catch (error) {
+    if (submitted && error.receipt?.status !== 0 && error.code !== "CALL_EXCEPTION") {
+      status("Confirmation unavailable. Check your wallet before retrying.", "error");
+    } else {
+      report(error, sending);
+    }
+  }
+}
+
+setupNavigation();
+
+find("#discover").addEventListener("click", () => {
+  const eventsTab = find('[data-view="events"]');
+  eventsTab.click();
+  eventsTab.focus({ preventScroll: true });
+  eventsTab.scrollIntoView({
+    block: "start",
+    behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth"
+  });
+});
+
+find("#wallet").addEventListener("click", () =>
+  runAction(null, null, async () => {
     const manageAccounts = Boolean(wallet);
-    status(manageAccounts ? "Open MetaMask and choose the accounts to share with FairPass." : "Waiting for MetaMask...");
+    status(manageAccounts ? "Open MetaMask and choose the accounts to share with FairPass." : "Waiting for MetaMask...", "pending");
     if (!app) throw new Error("Start the local chain and deploy FairPass, then reload.");
     await connect(true, manageAccounts);
-    status(wallet ? "Choose your active account in the FairPass dropdown." : "No accounts are available to FairPass.");
-  } catch (error) {
-    report(error);
-  } finally {
-    button.disabled = false;
-  }
-});
+    status(wallet ? "Wallet connected." : "No accounts are available to FairPass.", wallet ? "success" : "info");
+  }));
 
 find("#wallet-account").addEventListener("change", async (event) => {
   preferredAddress = event.currentTarget.value;
-  try {
-    status("");
+  await runAction(null, null, async () => {
+    status("Switching accounts…", "pending");
     await connect(false);
-  } catch (error) { report(error); }
+    status(wallet ? "Active account updated." : "Wallet disconnected.", wallet ? "success" : "info");
+  });
 });
 
 find("#create").addEventListener("submit", async (event) => {
   event.preventDefault();
   const form = event.currentTarget;
   const data = new FormData(form);
-  const confirmed = await transact((signer) => signer.createEvent(
+  const confirmed = await transact(form.querySelector("button"), "Event created successfully.", (signer) => signer.createEvent(
     data.get("eventName").trim(), data.get("metadata").trim(), parseEther(data.get("price").trim()),
     BigInt(data.get("capacity"))
   ));
@@ -132,30 +183,36 @@ find("#organizer-admin").addEventListener("submit", async (event) => {
   const form = event.currentTarget;
   const account = new FormData(form).get("account").trim();
   const grant = event.submitter?.value !== "revoke";
-  if (await transact((signer) => signer.setOrganizer(getAddress(account), grant))) form.reset();
+  const button = event.submitter || form.querySelector("button");
+  const success = grant ? "Organizer access granted." : "Organizer access revoked.";
+  if (await transact(button, success, (signer) => signer.setOrganizer(getAddress(account), grant))) form.reset();
 });
 
 find("#entry").addEventListener("submit", async (event) => {
   event.preventDefault();
   const data = new FormData(event.currentTarget);
-  try {
+  const button = event.submitter || event.currentTarget.querySelector("button");
+  await runAction(button, "Checking…", async () => {
     if (!app) throw new Error("FairPass is unavailable.");
     const eventId = BigInt(data.get("eventId"));
     const ticketId = BigInt(data.get("ticketId"));
     const holder = getAddress(data.get("holder").trim());
+    status("Checking ticket…", "pending");
     if (!await app.contract.verifyTicket(eventId, ticketId, holder)) {
-      status("This ticket is invalid for the event and wallet, or has already been used.", true);
+      status("This ticket is invalid for the event and wallet, or has already been used.", "error");
       return;
     }
-    if (event.submitter?.value === "checkin") {
-      await transact((signer) => signer.checkIn(ticketId, holder));
+    if (button.value === "checkin") {
+      setActionLabel("Confirm in wallet…");
+      await sendTransaction("Ticket checked in successfully.", (signer) => signer.checkIn(ticketId, holder));
     } else {
-      status("Ticket is valid and unused.");
+      status("Ticket is valid and unused.", "success");
     }
-  } catch (error) { report(error); }
+  });
 });
 
-find("#withdraw").addEventListener("click", () => transact((signer) => signer.withdrawProceeds()));
+find("#withdraw").addEventListener("click", (event) =>
+  transact(event.currentTarget, "Proceeds withdrawn successfully.", (signer) => signer.withdrawProceeds()));
 
 try {
   app = await openFairPass();
@@ -164,6 +221,8 @@ try {
 
 for (const event of ["accountsChanged", "chainChanged"]) {
   window.ethereum?.on?.(event, () => {
-    if (app) connect(false).catch(report);
+    if (app) connect(false).catch(error => {
+      if (!busy) report(error);
+    });
   });
 }

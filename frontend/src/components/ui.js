@@ -1,5 +1,23 @@
 export const find = (selector) => document.querySelector(selector);
 
+export function setupNavigation() {
+  const tabs = document.querySelectorAll("nav [data-view]");
+  for (const tab of tabs) {
+    tab.addEventListener("click", () => {
+      if (tab.getAttribute("aria-pressed") === "true") return;
+      find(".intro").hidden = tab.dataset.view !== "events";
+      for (const item of tabs) {
+        item.setAttribute("aria-pressed", item === tab);
+        document.getElementById(item.dataset.view).hidden = item !== tab;
+      }
+      window.scrollTo({ top: 0, behavior: "instant" });
+      if (tab.getBoundingClientRect().bottom > window.innerHeight) {
+        tab.scrollIntoView({ block: "nearest", behavior: "instant" });
+      }
+    });
+  }
+}
+
 export function element(tag, text) {
   const node = document.createElement(tag);
   node.textContent = text;

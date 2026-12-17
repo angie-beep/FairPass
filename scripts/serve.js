@@ -4,6 +4,7 @@ const path = require("node:path");
 const root = path.join(__dirname, "..");
 const frontend = path.join(root, "frontend");
 const files = new Map([
+  ["/src/assets/concert.jpg", ["frontend/src/assets/concert.jpg", "image/jpeg"]],
   ["/", ["frontend/index.html", "text/html"]],
   ["/vendor/ethers.js", ["node_modules/ethers/dist/ethers.min.js", "text/javascript"]],
   ["/deployment.json", ["deployments/localhost.json", "application/json"]],
@@ -12,6 +13,7 @@ const files = new Map([
 
 function resolveAsset(url) {
   if (files.has(url)) return files.get(url);
+  if (/^\/src\/assets\/\d+\.jpg$/.test(url)) return ["frontend" + url, "image/jpeg"];
   if (!/^\/src\/(?:[\w-]+\/)*[\w-]+\.(?:js|css)$/.test(url)) return null;
   return [path.relative(root, path.join(frontend, url.slice(1))), url.endsWith(".css") ? "text/css" : "text/javascript"];
 }
