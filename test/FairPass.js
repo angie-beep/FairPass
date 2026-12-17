@@ -29,6 +29,20 @@ describe("FairPass", function () {
     await expect(fairPass.withdrawProceeds()).to.changeEtherBalances([fairPass, organizer], [-2n * price, 2n * price]);
   });
 
+  it("rejects an overpaid primary purchase without minting a ticket", async function () {
+    await expect(fairPass.connect(holder).buyTicket(1, { value: price + 1n }))
+      .to.be.revertedWith("Incorrect payment");
+
+    expect(await fairPass.ticketCount()).to.equal(0n);
+    expect(await fairPass.balanceOf(holder.address, 1)).to.equal(0n);
+    expect(await fairPass.primaryPurchases(1, holder.address)).to.equal(0n);
+    expect(await fairPass.ticketsHeld(1, holder.address)).to.equal(0n);
+    expect((await fairPass.events(1)).sold).to.equal(0n);
+    expect(await fairPass.resalePrices(1)).to.equal(0n);
+    expect(await fairPass.proceeds(organizer.address)).to.equal(0n);
+    expect(await ethers.provider.getBalance(fairPass.target)).to.equal(0n);
+  });
+
   it("allows only the organizer to check in the current holder once", async function () {
     await fairPass.connect(holder).buyTicket(1, { value: price });
     await fairPass.connect(holder).setResalePrice(1, resalePrice);
@@ -64,6 +78,42 @@ describe("FairPass", function () {
     await expect(fairPass.connect(holder).withdrawProceeds())
       .to.changeEtherBalances([fairPass, holder], [-resalePrice, resalePrice]);
     await expect(fairPass.connect(holder).withdrawProceeds()).to.be.revertedWith("No proceeds");
+  });
+
+  it("rejects a resale listing from a wallet that does not own the ticket", async function () {
+    await fairPass.connect(holder).buyTicket(1, { value: price });
+
+    await expect(fairPass.connect(buyer).setResalePrice(1, resalePrice))
+      .to.be.revertedWith("Only holder");
+
+    expect(await fairPass.balanceOf(holder.address, 1)).to.equal(1n);
+    expect(await fairPass.balanceOf(buyer.address, 1)).to.equal(0n);
+    expect(await fairPass.resalePrices(1)).to.equal(0n);
+    expect(await fairPass.proceeds(holder.address)).to.equal(0n);
+    expect(await fairPass.proceeds(buyer.address)).to.equal(0n);
+    expect(await ethers.provider.getBalance(fairPass.target)).to.equal(price);
+  });
+
+  it("rejects resale purchases after the holder cancels the listing", async function () {
+    await fairPass.connect(holder).buyTicket(1, { value: price });
+    await fairPass.connect(holder).setResalePrice(1, resalePrice);
+    expect(await fairPass.resalePrices(1)).to.equal(resalePrice);
+
+    await expect(fairPass.connect(holder).setResalePrice(1, 0))
+      .to.emit(fairPass, "ResalePriceSet")
+      .withArgs(1, 0);
+
+    await expect(fairPass.connect(buyer).buyResaleTicket(1, holder.address, { value: resalePrice }))
+      .to.be.revertedWith("Invalid resale payment");
+    await expect(fairPass.connect(buyer).buyResaleTicket(1, holder.address, { value: 0 }))
+      .to.be.revertedWith("Invalid resale payment");
+
+    expect(await fairPass.balanceOf(holder.address, 1)).to.equal(1n);
+    expect(await fairPass.balanceOf(buyer.address, 1)).to.equal(0n);
+    expect(await fairPass.resalePrices(1)).to.equal(0n);
+    expect(await fairPass.proceeds(holder.address)).to.equal(0n);
+    expect(await fairPass.proceeds(organizer.address)).to.equal(price);
+    expect(await ethers.provider.getBalance(fairPass.target)).to.equal(price);
   });
 
   it("supports approved batch transfers and clears outstanding listings", async function () {
