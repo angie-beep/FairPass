@@ -4,7 +4,7 @@ import { readRows } from "../services/blockchain.js";
 import { ticketCard } from "../components/ticketCard.js";
 import { resaleCard } from "../components/resaleCard.js";
 
-export async function renderTickets(contract, wallet, transact, isCurrent) {
+export async function renderTickets(contract, wallet, transact, isCurrent, showCode) {
   const blockTag = await contract.runner.getBlockNumber();
   const block = { blockTag };
   const [eventCount, ticketCount] = await Promise.all([contract.eventCount(block), contract.ticketCount(block)]);
@@ -47,7 +47,12 @@ export async function renderTickets(contract, wallet, transact, isCurrent) {
     const pass = ticketCard({
       name: event.name, id, eventId: ticket.eventId, checkedIn: ticket.checkedIn, listed: price > 0n
     });
-    if (ticket.checkedIn || event.price === 0n) return pass;
+    if (ticket.checkedIn) return pass;
+    const qr = action("Show QR code", () => showCode({ eventId: ticket.eventId, ticketId: id, holder: ticket.owner }));
+    qr.className = "secondary";
+    qr.setAttribute("aria-haspopup", "dialog");
+    pass.querySelector(".ticket-info").append(qr);
+    if (event.price === 0n) return pass;
     const form = document.createElement("form");
     const label = document.createElement("label");
     const input = document.createElement("input");

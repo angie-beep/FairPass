@@ -1,6 +1,8 @@
 import { formatEther, getAddress, parseEther } from "/vendor/ethers.js";
 import { find, setupNavigation } from "./components/ui.js";
 import { updateOrganizerTabs } from "./components/organizerTabs.js";
+import { closeTicketQR, scanTicketQR, showTicketQR } from "./components/ticketQR.js";
+import { checkAdmission, invalidTicket, parseReference } from "./services/ticketReference.js";
 import { renderTickets } from "./pages/tickets.js";
 import { openFairPass } from "./services/blockchain.js";
 import { status, lockActions, syncActions, setActionLabel, unlockActions, updateWithdrawal } from "./components/feedback.js";
@@ -57,11 +59,14 @@ async function refresh() {
   find("#proceeds").textContent = address ? formatEther(proceeds) + " ETH available" : "Connect a wallet to view proceeds.";
   updateWithdrawal(proceeds === 0n);
   updateOrganizerTabs({ connected: Boolean(address), organizer, admin: Boolean(address) && address === admin });
-  await renderTickets(app.contract, address, transact, () => version === refreshVersion);
+  const isCurrent = () => version === refreshVersion && wallet?.address === address;
+  await renderTickets(app.contract, address, transact, isCurrent, reference =>
+    showTicketQR(app, reference, isCurrent).catch(report));
   syncActions();
 }
 
 async function connect(requestAccess, manageAccounts = false) {
+  closeTicketQR();
   const version = ++connectionVersion;
   const previousWallet = wallet;
   wallet = null;
@@ -195,25 +200,65 @@ find("#organizer-admin").addEventListener("submit", async (event) => {
   if (await transact(button, success, (signer) => signer.setOrganizer(getAddress(account), grant))) form.reset();
 });
 
-find("#entry").addEventListener("submit", async (event) => {
+const entry = find("#entry");
+const result = find("#entry-result");
+function entryResult(text, kind = "info") {
+  result.dataset.kind = kind;
+  result.textContent = text;
+}
+entry.addEventListener("input", () => entryResult(""));
+find(".scan-tools").hidden = false;
+find("#scan-ticket").addEventListener("click", () => {
+  if (!app) return entryResult("FairPass is unavailable. Check your local deployment.", "error");
+  entryResult("");
+  scanTicketQR(text => {
+    // Never leave an earlier guest's details ready for check-in after a rejected scan.
+    entry.reset();
+    try {
+      const ref = parseReference(text, app);
+      for (const [name, value] of Object.entries(ref)) entry.elements.namedItem(name).value = String(value);
+      entry.requestSubmit(entry.querySelector('[value="verify"]'));
+    } catch (error) {
+      entryResult(error.message, "error");
+    }
+  }, message => entryResult(message, "error"));
+});
+
+entry.addEventListener("submit", async (event) => {
   event.preventDefault();
   const data = new FormData(event.currentTarget);
   const button = event.submitter || event.currentTarget.querySelector("button");
   await runAction(button, "Checking…", async () => {
     if (!app) throw new Error("FairPass is unavailable.");
-    const eventId = BigInt(data.get("eventId"));
-    const ticketId = BigInt(data.get("ticketId"));
-    const holder = getAddress(data.get("holder").trim());
+    const ref = {
+      eventId: BigInt(data.get("eventId")),
+      ticketId: BigInt(data.get("ticketId")),
+      holder: getAddress(data.get("holder").trim())
+    };
+    const { eventId, ticketId, holder } = ref;
+    const version = connectionVersion;
+    const unchanged = () => version === connectionVersion &&
+      [...data].every(([name, value]) => entry.elements.namedItem(name).value === value);
+    entryResult("");
     status("Checking ticket…", "pending");
-    if (!await app.contract.verifyTicket(eventId, ticketId, holder)) {
-      status("This ticket is invalid for the event and wallet, or has already been used.", "error");
-      return;
-    }
     if (button.value === "checkin") {
+      try {
+        await checkAdmission(app, wallet, ref);
+      } catch (error) {
+        if (unchanged()) entryResult(error.message, "error");
+        throw error;
+      }
+      if (!unchanged() || !wallet) return status("Details changed. Check the ticket again.");
       setActionLabel("Confirm in wallet…");
-      await sendTransaction("Ticket checked in successfully.", (signer) => signer.checkIn(ticketId, holder));
+      const confirmed = await sendTransaction("Ticket checked in successfully.", (signer) => signer.checkIn(ticketId, holder));
+      if (confirmed && unchanged()) entryResult("Ticket checked in.", "success");
     } else {
-      status("Ticket is valid and unused.", "success");
+      const valid = await app.contract.verifyTicket(eventId, ticketId, holder);
+      if (!unchanged()) return status("Details changed. Check the ticket again.");
+      const message = valid ? "Ticket is valid and unused." : invalidTicket;
+      const kind = valid ? "success" : "error";
+      entryResult(message, kind);
+      status(message, kind);
     }
   });
 });

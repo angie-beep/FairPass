@@ -534,6 +534,31 @@ section > h2 { margin: var(--space-6) 0 var(--space-4); }
 .organizer-fields input:is(:focus, :hover) { border-color: var(--purple-light); }
 .organizer-fields input:user-invalid { border-color: var(--error); }
 #entry label:last-of-type, #organizer-admin label { grid-column: 1 / -1; }
+#entry .scan-tools, #entry-result { grid-column: 1 / -1; }
+.scan-tools { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-4); }
+.scan-tools p { flex: 1 1 18rem; font-size: var(--small); }
+#entry-result:empty { display: none; }
+#entry-result[data-kind="success"] { color: var(--success); }
+#entry-result[data-kind="error"] { color: var(--error); }
+.ticket-info button { align-self: flex-start; margin-top: var(--space-2); }
+.ticket-qr {
+  width: min(92vw, 28rem);
+  padding: var(--space-5);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-card);
+  background: var(--card);
+  color: var(--text);
+  text-align: center;
+}
+.ticket-qr::backdrop { background: #080710ce; }
+.ticket-qr :is(img, video) {
+  display: block;
+  width: 100%;
+  max-height: 60dvh;
+  object-fit: contain;
+  margin-block: var(--space-4);
+}
+.ticket-qr img { image-rendering: pixelated; }
 .organizer-fields > :is(button, .actions) {
   grid-column: 1 / -1;
   justify-self: end;

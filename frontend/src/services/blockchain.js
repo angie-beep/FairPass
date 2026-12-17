@@ -52,6 +52,7 @@ export async function openFairPass() {
 
   return {
     contract,
+    chainId: chain.chainId,
     async wallet(requestAccess = false, preferredAddress, manageAccounts = false) {
       const ethereum = window.ethereum;
       if (!ethereum) throw new Error("Install or enable an Ethereum browser wallet to connect.");

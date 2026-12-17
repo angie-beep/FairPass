@@ -66,9 +66,14 @@
       </div>
       <div id="panel-entry" role="tabpanel" aria-labelledby="tab-entry" tabindex="0">
         <form id="entry" class="organizer-fields">
+          <div class="scan-tools" hidden>
+            <button type="button" class="secondary" id="scan-ticket">Scan QR code</button>
+            <p>A copied code can work until check-in. Scanning does not prove wallet control.</p>
+          </div>
           <label>Event ID<input name="eventId" inputmode="numeric" pattern="[1-9][0-9]*" required></label>
           <label>Ticket ID<input name="ticketId" inputmode="numeric" pattern="[1-9][0-9]*" required></label>
           <label>Holder wallet<input name="holder" placeholder="0x..." required></label>
+          <p id="entry-result" role="status" aria-live="polite"></p>
           <div class="actions">
             <button name="action" value="verify">Verify ticket</button>
             <button name="action" value="checkin" class="secondary" hidden>Check in</button>
