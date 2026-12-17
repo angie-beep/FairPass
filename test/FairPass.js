@@ -58,6 +58,8 @@ describe("FairPass", function () {
     await expect(fairPass.connect(holder).setResalePrice(1, resalePrice)).to.be.revertedWith("Ticket used");
     await expect(fairPass.connect(holder).safeTransferFrom(holder.address, buyer.address, 1, 1, "0x"))
       .to.be.revertedWith("Ticket used");
+    expect(await fairPass.balanceOfBatch([holder.address, buyer.address], [1, 1])).to.deep.equal([1n, 0n]);
+    expect(await fairPass.resalePrices(1)).to.equal(0n);
   });
 
   it("resells a ticket and lets the new holder check in", async function () {
@@ -184,12 +186,41 @@ describe("FairPass", function () {
     expect(await ethers.provider.getBalance(fairPass.target)).to.equal(price);
   });
 
+  it("rejects a single transfer by an operator whose approval was revoked", async function () {
+    await fairPass.connect(holder).buyTicket(1, { value: price });
+    await fairPass.connect(holder).setResalePrice(1, resalePrice);
+    await fairPass.connect(holder).setApprovalForAll(organizer.address, true);
+    await fairPass.connect(holder).setApprovalForAll(organizer.address, false);
+
+    expect(await fairPass.isApprovedForAll(holder.address, organizer.address)).to.equal(false);
+    await expect(fairPass.connect(organizer).safeTransferFrom(holder.address, buyer.address, 1, 1, "0x"))
+      .to.be.revertedWith("Not approved");
+
+    expect(await fairPass.balanceOfBatch([holder.address, buyer.address], [1, 1])).to.deep.equal([1n, 0n]);
+    expect(await fairPass.resalePrices(1)).to.equal(resalePrice);
+  });
+
+  it("rejects a transfer of more than one unit of a ticket", async function () {
+    await fairPass.connect(holder).buyTicket(1, { value: price });
+    await fairPass.connect(holder).setResalePrice(1, resalePrice);
+
+    await expect(fairPass.connect(holder).safeTransferFrom(holder.address, buyer.address, 1, 2, "0x"))
+      .to.be.revertedWith("Insufficient balance");
+
+    expect(await fairPass.balanceOfBatch([holder.address, buyer.address], [1, 1])).to.deep.equal([1n, 0n]);
+    expect(await fairPass.resalePrices(1)).to.equal(resalePrice);
+  });
+
   it("supports approved batch transfers and clears outstanding listings", async function () {
     await fairPass.connect(holder).buyTicket(1, { value: price });
     await fairPass.connect(holder).buyTicket(1, { value: price });
     await fairPass.connect(holder).setResalePrice(1, resalePrice);
     await expect(fairPass.connect(buyer).safeBatchTransferFrom(holder.address, buyer.address, [1, 2], [1, 1], "0x"))
       .to.be.revertedWith("Not approved");
+    expect(await fairPass.balanceOfBatch(
+      [holder.address, holder.address, buyer.address, buyer.address], [1, 2, 1, 2]
+    )).to.deep.equal([1n, 1n, 0n, 0n]);
+    expect(await fairPass.resalePrices(1)).to.equal(resalePrice);
     await fairPass.connect(holder).setApprovalForAll(buyer.address, true);
     await expect(fairPass.connect(buyer).safeBatchTransferFrom(holder.address, buyer.address, [1, 2], [1, 1], "0x"))
       .to.emit(fairPass, "TransferBatch");
@@ -198,6 +229,31 @@ describe("FairPass", function () {
     await expect(fairPass.connect(buyer).safeTransferFrom(buyer.address, await fairPass.getAddress(), 1, 1, "0x"))
       .to.be.reverted;
     expect(await fairPass.balanceOf(buyer.address, 1)).to.equal(1);
+  });
+
+  it("rolls back an entire operator batch that would exceed the holding limit", async function () {
+    await fairPass.createEvent("Larger event", metadata, price, 5);
+    for (let i = 0; i < 3; i++) {
+      await fairPass.connect(buyer).buyTicket(2, { value: price });
+    }
+    await fairPass.connect(holder).buyTicket(2, { value: price });
+    await fairPass.connect(holder).buyTicket(2, { value: price });
+    await fairPass.connect(holder).setResalePrice(4, resalePrice);
+    await fairPass.connect(holder).setResalePrice(5, price);
+    await fairPass.connect(holder).setApprovalForAll(organizer.address, true);
+    const operator = fairPass.connect(organizer);
+
+    await operator.safeBatchTransferFrom.staticCall(holder.address, buyer.address, [4], [1], "0x");
+    await expect(operator.safeBatchTransferFrom(holder.address, buyer.address, [4, 5], [1, 1], "0x"))
+      .to.be.revertedWith("Wallet holding limit");
+
+    expect(await fairPass.balanceOfBatch(
+      [holder.address, holder.address, buyer.address, buyer.address], [4, 5, 4, 5]
+    )).to.deep.equal([1n, 1n, 0n, 0n]);
+    expect(await fairPass.ticketsHeld(2, holder.address)).to.equal(2n);
+    expect(await fairPass.ticketsHeld(2, buyer.address)).to.equal(3n);
+    expect(await fairPass.resalePrices(4)).to.equal(resalePrice);
+    expect(await fairPass.resalePrices(5)).to.equal(price);
   });
 
   it("enforces per-event purchase and holding limits across sales and transfers", async function () {
@@ -211,7 +267,14 @@ describe("FairPass", function () {
       .to.be.revertedWith("Wallet holding limit");
     await expect(fairPass.connect(buyer).safeTransferFrom(buyer.address, holder.address, 5, 1, "0x"))
       .to.be.revertedWith("Wallet holding limit");
-    await fairPass.connect(holder).safeTransferFrom(holder.address, buyer.address, 1, 1, "0x");
+    expect(await fairPass.balanceOfBatch([buyer.address, holder.address], [5, 5])).to.deep.equal([1n, 0n]);
+    expect(await fairPass.resalePrices(5)).to.equal(resalePrice);
+    await fairPass.connect(holder).setResalePrice(1, resalePrice);
+    await expect(fairPass.connect(holder).safeTransferFrom(holder.address, buyer.address, 1, 1, "0x"))
+      .to.emit(fairPass, "TransferSingle")
+      .withArgs(holder.address, holder.address, buyer.address, 1, 1);
+    expect(await fairPass.balanceOfBatch([holder.address, buyer.address], [1, 1])).to.deep.equal([0n, 1n]);
+    expect(await fairPass.resalePrices(1)).to.equal(0n);
     await expect(fairPass.connect(holder).buyTicket(2, { value: price }))
       .to.be.revertedWith("Wallet purchase limit");
     await fairPass.connect(holder).buyResaleTicket(5, buyer.address, { value: resalePrice });
