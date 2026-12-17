@@ -70,8 +70,8 @@ export async function renderTickets(contract, wallet, transact, isCurrent) {
         input.reportValidity();
         return;
       }
-      transact(submit, price ? "Resale price updated." : "Ticket listed for resale.",
-        (signer) => signer.setResalePrice(id, amount));
+      transact(submit, price ? "Resale price updated." : "Ticket successfully listed for resale.",
+        (signer) => signer.setResalePrice(id, amount), price ? undefined : { highlight: true });
     });
     input.addEventListener("input", () => input.setCustomValidity(""));
     pass.append(form);

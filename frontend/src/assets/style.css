@@ -87,12 +87,10 @@ header {
 .brand::before {
   align-self: center;
   content: "";
-  width: 1.1em;
-  height: .78em;
-  margin-right: .38em;
-  transform: rotate(-16deg);
-  border-radius: .16em;
-  background: linear-gradient(90deg, var(--purple) 62%, transparent 62% 70%, var(--lavender) 70%);
+  flex: 0 0 40px;
+  aspect-ratio: 262 / 154;
+  margin-right: 10px;
+  background: url("./fairpass-logo.svg") center / contain no-repeat;
 }
 main {
   width: min(var(--width), 100% - 2 * var(--gutter));
@@ -283,6 +281,13 @@ nav button[aria-pressed="true"] {
 }
 #status[data-kind="error"] { color: var(--error); }
 #status[data-kind="success"] { color: var(--success); }
+#status[data-kind="success"].highlight {
+  background: #103328;
+  border-color: var(--success);
+  font-size: var(--body);
+  font-weight: 500;
+}
+#status.highlight small { display: block; margin-top: var(--space-1); color: var(--text); }
 #status[data-kind="pending"] { color: var(--purple-light); }
 #status[data-kind="cancelled"] { color: #d3cae5; }
 
@@ -455,11 +460,13 @@ nav button[aria-pressed="true"] {
   border-radius: 2rem;
   font-size: var(--small);
   font-weight: 500;
-  background: color-mix(in srgb, currentColor 10%, transparent);
+  color: #FFFFFF;
+  border: none;
+  box-shadow: none;
 }
-.ticket-state[data-state="valid"] { color: var(--success); }
-.ticket-state[data-state="used"] { color: var(--muted); }
-.ticket-state[data-state="listed"] { color: var(--lavender); }
+.ticket-state[data-state="valid"] { background: #15803D; }
+.ticket-state[data-state="used"] { background: #B91C1C; }
+.ticket-state[data-state="listed"] { background: #7C3AED; }
 .ticket-pass > form, .ticket-pass > button:first-of-type {
   margin: 0 var(--inset) var(--inset);
 }
@@ -479,31 +486,43 @@ section > h2 { margin: var(--space-6) 0 var(--space-4); }
   max-width: 1000px;
   margin: var(--space-6) auto 0;
 }
-#organizer-heading { font-size: var(--heading); }
-#organizer-access { margin-bottom: var(--space-4); }
-#organize details { border-bottom: 1px solid var(--border); }
-#organize summary {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-3);
-  padding-block: var(--space-5);
-  list-style: none;
-  cursor: pointer;
-  font-size: var(--title);
-  font-weight: 500;
-  letter-spacing: -.025em;
+.organizer-header { margin-bottom: var(--space-5); }
+#organizer-heading {
+  font-size: 30px;
+  font-weight: 600;
+  color: #fff;
 }
-#organize summary::-webkit-details-marker { display: none; }
-#organize summary::after {
-  content: "+";
-  color: var(--lavender);
-  font-size: 1.5rem;
+#organizer-heading + p {
+  margin-top: 8px;
+  font-size: 16px;
   font-weight: 400;
-  line-height: 1;
+  color: #b5aec8;
 }
-#organize details[open] > summary::after { content: "?"; }
-.organizer-fields {
+.organizer-tabs {
+  display: flex;
+  overflow-x: auto;
+  border-bottom: 1px solid var(--border);
+  margin-bottom: var(--space-6);
+}
+#organize [role="tab"] {
+  flex: 1 0 7rem;
+  padding: var(--space-4) var(--space-2);
+  background: transparent;
+  box-shadow: none;
+  border: none;
+  border-radius: 0;
+  border-bottom: 3px solid transparent;
+  color: var(--muted);
+  font-weight: 500;
+  white-space: nowrap;
+  transform: none;
+}
+.organizer-tabs button:focus-visible { outline-offset: -4px; }
+#organize [aria-selected="true"] {
+  color: var(--lavender);
+  border-bottom-color: var(--purple);
+}
+#organize .organizer-fields {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: var(--space-5);
@@ -514,21 +533,18 @@ section > h2 { margin: var(--space-6) 0 var(--space-4); }
 .organizer-fields input { border-color: #534174; }
 .organizer-fields input:is(:focus, :hover) { border-color: var(--purple-light); }
 .organizer-fields input:user-invalid { border-color: var(--error); }
-#entry label:last-of-type { grid-column: 1 / -1; }
+#entry label:last-of-type, #organizer-admin label { grid-column: 1 / -1; }
 .organizer-fields > :is(button, .actions) {
   grid-column: 1 / -1;
   justify-self: end;
   justify-content: flex-end;
 }
-#organize button { flex: none; min-height: 42px; padding: .5rem 1rem; }
-#organize summary span {
-  margin-left: auto;
-  font-size: .75rem;
-  color: var(--muted);
-  letter-spacing: normal;
-}
+#organize .organizer-fields button { flex: none; min-height: 42px; padding: .5rem 1rem; }
+#earnings #proceeds { font-size: var(--title); align-self: center; }
+#earnings:has(#withdraw:enabled) #proceeds { color: var(--success); }
+#earnings #withdraw { grid-column: auto; }
 @media (max-width: 44rem) {
-  .organizer-fields { grid-template-columns: minmax(0, 1fr); gap: var(--space-4); }
+  #organize .organizer-fields { grid-template-columns: minmax(0, 1fr); gap: var(--space-4); }
 }
 #organize input:disabled { border-color: var(--border); cursor: not-allowed; }
 .cards {
@@ -550,7 +566,6 @@ article > button:first-of-type, article > form { margin-top: auto; }
 form .actions > button { flex: 1 1 7rem; }
 .seller-address, #wallet-account { font: var(--small)/1.5 ui-monospace, Consolas, monospace; }
 #proceeds { color: var(--text); font-variant-numeric: tabular-nums; }
-#organize details:has(#withdraw:enabled) #proceeds { color: var(--success); }
 .cards > p { grid-column: 1 / -1; text-align: center; }
 .cards:not(#organize) > p:only-child {
   padding-block: var(--space-6);

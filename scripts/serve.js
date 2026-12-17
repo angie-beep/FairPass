@@ -4,6 +4,7 @@ const path = require("node:path");
 const root = path.join(__dirname, "..");
 const frontend = path.join(root, "frontend");
 const files = new Map([
+  ["/src/assets/fairpass-logo.svg", ["frontend/src/assets/fairpass-logo.svg", "image/svg+xml"]],
   ["/src/assets/concert.jpg", ["frontend/src/assets/concert.jpg", "image/jpeg"]],
   ["/", ["frontend/index.html", "text/html"]],
   ["/vendor/ethers.js", ["node_modules/ethers/dist/ethers.min.js", "text/javascript"]],

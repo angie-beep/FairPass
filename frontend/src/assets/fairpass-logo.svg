@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 262 154">
+  <defs>
+    <linearGradient id="ticket" x1="0%" x2="100%">
+      <stop stop-color="#8B5CF6"/>
+      <stop offset="1" stop-color="#C4B5FD"/>
+    </linearGradient>
+  </defs>
+  <path fill="url(#ticket)" d="
+    M22 0H173V154H22
+    C10 154 0 144 0 132
+    C0 122 6 114 14 111
+    A36.5 36.5 0 0 0 14 43
+    C6 40 0 32 0 22
+    C0 10 10 0 22 0Z
+    M185 0H240
+    C252 0 262 10 262 22
+    C262 32 256 40 248 43
+    A36.5 36.5 0 0 0 248 111
+    C256 114 262 122 262 132
+    C262 144 252 154 240 154H185Z"/>
+</svg>

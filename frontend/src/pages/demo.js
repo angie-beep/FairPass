@@ -2,21 +2,17 @@ import { action, element, find, setupNavigation } from "../components/ui.js";
 import { mockEvents } from "../data/mockEvents.js";
 import { ticketCard } from "../components/ticketCard.js";
 import { resaleCard } from "../components/resaleCard.js";
+import { updateOrganizerTabs } from "../components/organizerTabs.js";
 
 const badge = element("span", "Demo preview");
 badge.className = "demo-label";
 find("header .actions").replaceChildren(badge);
 find(".brand").href = "?demo=true";
 // Preview all roles without connecting a wallet or submitting a form.
-for (const selector of ["#create", "#entry [value=checkin]", "#organizer-admin"]) {
-  find(selector).hidden = false;
-}
+updateOrganizerTabs({ connected: true, organizer: true, admin: true });
 find("#proceeds").textContent = "Wallet balances are unavailable in this preview.";
-for (const control of document.querySelectorAll("#organize input, #organize button")) {
+for (const control of document.querySelectorAll(".organizer-fields input, .organizer-fields button")) {
   control.disabled = true;
-}
-for (const title of document.querySelectorAll("#organize summary")) {
-  title.append(element("span", "Demo"));
 }
 setupNavigation();
 

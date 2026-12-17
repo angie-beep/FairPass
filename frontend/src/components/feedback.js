@@ -12,14 +12,20 @@ const message = find("#status-message");
 const dismiss = find("#status-dismiss");
 let timer;
 
-export function status(text, kind = "info") {
+export function status(text, kind = "info", { highlight = false, notice } = {}) {
   clearTimeout(timer);
+  toast.classList.toggle("highlight", highlight);
   toast.dataset.kind = kind;
   toast.querySelector("path").setAttribute("d", icons[kind]);
   dismiss.hidden = kind !== "error";
-  message.textContent = text;
+  if (message.textContent !== text) message.textContent = text;
+  if (notice) {
+    const detail = document.createElement("small");
+    detail.textContent = notice;
+    message.append(detail);
+  }
   if (text && kind !== "pending" && kind !== "error") {
-    timer = setTimeout(() => status(""), 5000);
+    timer = setTimeout(() => status(""), highlight ? 7000 : 5000);
   }
 }
 
@@ -35,7 +41,7 @@ export function lockActions(button, label) {
 export function syncActions() {
   if (!lock) return;
   for (const control of document.querySelectorAll(
-    "#wallet, #wallet-account, #events button, #tickets button, #organize button"
+    "#wallet, #wallet-account, #events button, #tickets button, .organizer-fields button"
   )) {
     if (!lock.original.has(control)) {
       lock.original.set(control, { disabled: control.disabled, text: control.textContent });

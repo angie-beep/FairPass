@@ -1,5 +1,6 @@
 import { formatEther, getAddress, parseEther } from "/vendor/ethers.js";
 import { find, setupNavigation } from "./components/ui.js";
+import { updateOrganizerTabs } from "./components/organizerTabs.js";
 import { renderTickets } from "./pages/tickets.js";
 import { openFairPass } from "./services/blockchain.js";
 import { status, lockActions, syncActions, setActionLabel, unlockActions, updateWithdrawal } from "./components/feedback.js";
@@ -55,10 +56,7 @@ async function refresh() {
   find("#wallet").textContent = address ? "Reconnect wallet" : "Connect wallet";
   find("#proceeds").textContent = address ? formatEther(proceeds) + " ETH available" : "Connect a wallet to view proceeds.";
   updateWithdrawal(proceeds === 0n);
-  find("#create").hidden = !organizer;
-  find('#entry button[value="checkin"]').hidden = !organizer;
-  find("#organizer-access").hidden = organizer;
-  find("#organizer-admin").hidden = !address || address !== admin;
+  updateOrganizerTabs({ connected: Boolean(address), organizer, admin: Boolean(address) && address === admin });
   await renderTickets(app.contract, address, transact, () => version === refreshVersion);
   syncActions();
 }
@@ -76,6 +74,10 @@ async function connect(requestAccess, manageAccounts = false) {
   } finally {
     if (version === connectionVersion) {
       wallet = nextWallet;
+      if (previousWallet?.address !== wallet?.address) {
+        // Hide the previous account's controls while the new roles load.
+        updateOrganizerTabs({ connected: false, organizer: false, admin: false });
+      }
       find("#wallet-state").textContent = wallet ? "Connected" : "Not connected";
       await refresh();
     }
@@ -96,11 +98,11 @@ async function runAction(button, label, task) {
   }
 }
 
-function transact(button, success, send) {
-  return runAction(button, "Confirm in wallet…", () => sendTransaction(success, send));
+function transact(button, success, send, feedback) {
+  return runAction(button, "Confirm in wallet…", () => sendTransaction(success, send, feedback));
 }
 
-async function sendTransaction(success, send) {
+async function sendTransaction(success, send, feedback) {
   let submitted = false;
   let sending = false;
   try {
@@ -121,11 +123,16 @@ async function sendTransaction(success, send) {
       status(receipt?.status === 0 ? "Transaction failed." : "Confirmation unavailable. Check your wallet before retrying.", "error");
       return;
     }
-    status(success, "success");
+    status(success, "success", feedback);
     try {
       await refresh();
     } catch {
-      status(success + " The view could not be updated. Reload to see the latest data.", "info");
+      const notice = "The view could not be updated. Reload to see the latest data.";
+      if (feedback?.highlight) {
+        status(success, "success", { ...feedback, notice });
+      } else {
+        status(success + " " + notice, "info");
+      }
     }
     return true;
   } catch (error) {
