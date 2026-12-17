@@ -42,6 +42,49 @@ describe("FairPass", function () {
     expect(await ethers.provider.getBalance(fairPass.target)).to.equal(0n);
   });
 
+  it("keeps the fourth purchase available after an incorrect payment", async function () {
+    await fairPass.createEvent("Larger event", metadata, price, 5);
+    const eventId = 2;
+    const ticketIds = [1, 2, 3, 4, 5];
+    const buyerAddresses = ticketIds.map(() => holder.address);
+    const buy = fairPass.connect(holder);
+
+    async function expectPurchaseState(count) {
+      expect(await fairPass.primaryPurchases(eventId, holder.address)).to.equal(BigInt(count));
+      expect(await fairPass.ticketsHeld(eventId, holder.address)).to.equal(BigInt(count));
+      expect(await fairPass.ticketCount()).to.equal(BigInt(count));
+      expect((await fairPass.events(eventId)).sold).to.equal(BigInt(count));
+      expect(await fairPass.balanceOfBatch(buyerAddresses, ticketIds))
+        .to.deep.equal(ticketIds.map((id) => id <= count ? 1n : 0n));
+      expect(await fairPass.proceeds(organizer.address)).to.equal(BigInt(count) * price);
+      expect(await ethers.provider.getBalance(fairPass.target)).to.equal(BigInt(count) * price);
+    }
+
+    for (let count = 1; count <= 3; count++) {
+      await buy.buyTicket(eventId, { value: price });
+      await expectPurchaseState(count);
+    }
+
+    const buyerBalance = await ethers.provider.getBalance(holder.address);
+    // An explicit gas limit sends the reverting transaction instead of stopping at gas estimation.
+    await expect(buy.buyTicket(eventId, { value: price - 1n, gasLimit: 500_000 }))
+      .to.be.revertedWith("Incorrect payment");
+    const failedBlock = await ethers.provider.getBlock("latest");
+    expect(failedBlock.transactions).to.have.lengthOf(1);
+    const failedPurchase = await ethers.provider.getTransactionReceipt(failedBlock.transactions[0]);
+    expect(failedPurchase.status).to.equal(0);
+    expect(failedPurchase.from).to.equal(holder.address);
+    expect(await ethers.provider.getBalance(holder.address)).to.equal(buyerBalance - failedPurchase.fee);
+    await expectPurchaseState(3);
+
+    await expect(buy.buyTicket(eventId, { value: price }))
+      .to.changeEtherBalances([fairPass, holder], [price, -price]);
+    await expectPurchaseState(4);
+
+    await expect(buy.buyTicket(eventId, { value: price })).to.be.revertedWith("Wallet purchase limit");
+    await expectPurchaseState(4);
+  });
+
   it("allows only the organizer to check in the current holder once", async function () {
     await fairPass.connect(holder).buyTicket(1, { value: price });
     await fairPass.connect(holder).setResalePrice(1, resalePrice);
